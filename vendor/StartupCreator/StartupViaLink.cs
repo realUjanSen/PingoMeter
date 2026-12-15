@@ -1,12 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using IWshRuntimeLibrary;
-using Shell32;
 
 
 namespace PingoMeter.vendor.StartupCreator
@@ -44,16 +42,11 @@ namespace PingoMeter.vendor.StartupCreator
 
         public bool RunOnStartup()
         {
-            WshShellClass wshShell = new WshShellClass();
-            IWshRuntimeLibrary.IWshShortcut shortcut;
-
             try
             {
-                // Create the shortcut
-                shortcut =
-                  (IWshRuntimeLibrary.IWshShortcut)wshShell.CreateShortcut(
-                      getLinkPath()
-                    );
+                // Late-bound COM (no interop assembly needed)
+                dynamic wshShell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic shortcut = wshShell.CreateShortcut(getLinkPath());
 
                 shortcut.TargetPath = Application.ExecutablePath;
                 shortcut.WorkingDirectory = Application.StartupPath;
@@ -78,14 +71,14 @@ namespace PingoMeter.vendor.StartupCreator
             string pathOnly = Path.GetDirectoryName(shortcutFilename);
             string filenameOnly = Path.GetFileName(shortcutFilename);
 
-            Shell32.Shell shell = new Shell32.ShellClass();
-            Shell32.Folder folder = shell.NameSpace(pathOnly);
-            Shell32.FolderItem folderItem = folder.ParseName(filenameOnly);
+            // Late-bound COM (no interop assembly needed)
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            dynamic folder = shell.NameSpace(pathOnly);
+            dynamic folderItem = folder.ParseName(filenameOnly);
             if (folderItem != null)
             {
-                Shell32.ShellLinkObject link =
-                  (Shell32.ShellLinkObject)folderItem.GetLink;
-                return link.Path;
+                dynamic link = folderItem.GetLink;
+                return (string)link.Path;
             }
 
             return String.Empty; // Not found

@@ -103,13 +103,18 @@ namespace PingoMeter
             int tbH = tbScreen.Bottom - tbScreen.Top;
             if (tbW < tbH) return false;    // vertical taskbar: not supported
 
-            RECT trayScreen;
-            GetWindowRect(tray, out trayScreen);
-            POINT trayPt = new POINT { X = trayScreen.Left, Y = trayScreen.Top };
-            ScreenToClient(tb, ref trayPt);
+            // Anchor on the hidden-icons arrow (a Button inside the tray);
+            // fall back to the left edge of the tray if it is not found.
+            IntPtr chevron = FindWindowEx(tray, IntPtr.Zero, "Button", null);
+            IntPtr anchor = chevron != IntPtr.Zero ? chevron : tray;
+
+            RECT anchorScreen;
+            GetWindowRect(anchor, out anchorScreen);
+            POINT anchorPt = new POINT { X = anchorScreen.Left, Y = anchorScreen.Top };
+            ScreenToClient(tb, ref anchorPt);
 
             int width = Scale(GraphWidthPx);
-            int x = trayPt.X - width - Scale(GapPx);
+            int x = anchorPt.X - width - Scale(GapPx);
             if (x <= 0) return false;
 
             if (rb != IntPtr.Zero)
