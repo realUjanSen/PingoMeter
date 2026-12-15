@@ -229,11 +229,35 @@ namespace PingoMeter
                     Color barColor = pingHealth == PingHealthEnum.Good ? Config.GoodColor.Color
                         : pingHealth == PingHealthEnum.Normal ? Config.NormalColor.Color
                         : Config.BadColor.Color;
-
                     taskbarGraph.AddSample(value, barColor);
 
-                    // The graph lives in the taskbar now; keep the tray icon blank.
-                    notifyIcon.Icon = noneIcon;
+                    Pen lineColor = null;
+
+                    switch (pingHealth)
+                    {
+                        case PingHealthEnum.Good:
+                            lineColor = Config.GoodColor;
+                            break;
+
+                        case PingHealthEnum.Normal:
+                            lineColor = Config.NormalColor;
+                            break;
+
+                        case PingHealthEnum.Bad:
+                            lineColor = Config.BadColor;
+                            break;
+                    }
+
+                    // from 1 to 15
+                    value = Math.Min(value, Config.MaxPing);
+                    float newValue = value * 14f / Config.MaxPing + 1f;
+
+                    g.DrawLine(Config.BgColor, 15, 15, 15, 1);
+
+                    g.DrawLine(lineColor, 15, 15, 15, 15 - newValue);
+                    g.DrawImage(drawable, -1f, 0f);
+                    g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
+                    SetIcon();
                 }
             }
         }
