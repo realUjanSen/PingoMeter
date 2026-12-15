@@ -53,6 +53,8 @@ namespace PingoMeter
 
         AlarmEnum alarmStatus;
 
+        TaskbarGraph taskbarGraph;
+
         StartupCreator startupManager = new StartupViaLink(Application.StartupPath + @"\Resources\op.ico");
 
         public NotificationIcon()
@@ -85,6 +87,7 @@ namespace PingoMeter
             g = Graphics.FromImage(drawable);
             font = new Font("Consolas", 9f, FontStyle.Bold);
             font100 = new Font("Consolas", 7f, FontStyle.Bold);;
+            taskbarGraph = new TaskbarGraph();
             SetIcon();
         }
 
@@ -98,6 +101,7 @@ namespace PingoMeter
         public void Run()
         {
             notifyIcon.Visible = true;
+            if (!Config.UseNumbers) taskbarGraph.Start();
             ThreadPool.QueueUserWorkItem(PingPool, null);
             Application.Run();
         }
@@ -127,6 +131,8 @@ namespace PingoMeter
         {
             if (value < 0)
             {
+                if (!Config.UseNumbers) taskbarGraph.AddSample(-1, Color.Gray);
+
                 if (!Config.OfflineCounter)
                 {
                     notifyIcon.Icon = noneIcon;
@@ -220,33 +226,14 @@ namespace PingoMeter
                 }
                 else
                 {
-                    Pen lineColor = null;
+                    Color barColor = pingHealth == PingHealthEnum.Good ? Config.GoodColor.Color
+                        : pingHealth == PingHealthEnum.Normal ? Config.NormalColor.Color
+                        : Config.BadColor.Color;
 
-                    switch (pingHealth)
-                    {
-                        case PingHealthEnum.Good:
-                            lineColor = Config.GoodColor;
-                            break;
+                    taskbarGraph.AddSample(value, barColor);
 
-                        case PingHealthEnum.Normal:
-                            lineColor = Config.NormalColor;
-                            break;
-
-                        case PingHealthEnum.Bad:
-                            lineColor = Config.BadColor;
-                            break;
-                    }
-
-                    // from 1 to 15
-                    value = Math.Min(value, Config.MaxPing);
-                    float newValue = value * 14f / Config.MaxPing + 1f;
-
-                    g.DrawLine(Config.BgColor, 15, 15, 15, 1);
-
-                    g.DrawLine(lineColor, 15, 15, 15, 15 - newValue);
-                    g.DrawImage(drawable, -1f, 0f);
-                    g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
-                    SetIcon();
+                    // The graph lives in the taskbar now; keep the tray icon blank.
+                    notifyIcon.Icon = noneIcon;
                 }
             }
         }
@@ -392,6 +379,7 @@ namespace PingoMeter
         // Event Handlers
         private void MenuExitClick(object sender, EventArgs e)
         {
+            taskbarGraph.Stop();
             notifyIcon.Visible = false;
             Application.Exit();
         }

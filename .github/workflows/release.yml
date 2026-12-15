@@ -1,0 +1,58 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Compute version and tag
+        id: version
+        shell: bash
+        run: |
+          V=$(sed -n 's/.*VERSION = "\([0-9.]*\)".*/\1/p' Program.cs)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build (Release)
+        run: msbuild PingoMeter.sln /t:Rebuild /p:Configuration=Release /m
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter PingoMeter.exe |
+                 Where-Object { $_.FullName -match 'bin[\\/]Release' } |
+                 Select-Object -First 1
+          if (-not $exe) { throw "PingoMeter.exe not found in bin\Release" }
+
+          $stage = "stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe.FullName "$stage/PingoMeter.exe"
+          Copy-Item -Recurse -Path "Resources" -Destination "$stage/Resources"
+
+          $zip = "PingoMeter-${{ steps.version.outputs.tag }}.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip
+          "zip=$zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: PingoMeter ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.package.outputs.zip }}
+            stage/PingoMeter.exe
