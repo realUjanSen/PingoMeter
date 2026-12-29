@@ -52,7 +52,11 @@ namespace PingoMeter
 
         AlarmEnum alarmStatus;
 
-        bool timeOutAgain;
+        const int OfflineAfterMisses = 3;   // misses in a row before it counts as a disconnect
+        int missedInRow;
+        bool offlineBox;                    // true while the seconds box is on the icon
+        long shiftCount;                    // number of graph scrolls so far
+        DateTime lastReply = DateTime.Now;  // time of the last answered ping
         readonly object pingLock = new object();
 
         StartupCreator startupManager = new StartupViaLink(EnsureStartupIcon());
@@ -135,151 +139,222 @@ namespace PingoMeter
         /// <summary>
         /// Drawing icon.
         /// </summary>
-        /// <param name="value"> Current ping. If the value is less that 0 - no ping. </param>
-        // Scrolls the graph one pixel and draws a new column at the right edge.
-        private void PushGraphColumn(Pen color, float top)
+        // Ping on thread pool
+        // Each sent ping owns one graph column. The column is painted when its reply
+        // arrives, or stays red if the ping times out. Replies can arrive late and still fix it.
+
+        // Scrolls the graph one pixel to make room for a new column.
+        // Returns the new column's index, or -1 when no column is drawn.
+        private long ScrollGraph()
         {
+            if (Config.UseNumbers || offlineBox)
+                return -1;
+
             g.DrawLine(Config.BgColor, 15, 15, 15, 1);
-            g.DrawLine(color, 15, 15, 15, top);
             g.DrawImage(drawable, -1f, 0f);
             g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
             SetIcon();
+
+            return shiftCount++;
         }
 
-        private void DrawGraph(long value)
+        // Paints the column of an earlier ping, if it is still visible on the graph.
+        private void PaintColumn(long index, Pen color, float top)
         {
-            if (value < 0)
+            if (index < 0 || offlineBox || Config.UseNumbers)
+                return;
+
+            long x = 15 - (shiftCount - index);   // 14 = most recent column
+            if (x < 1 || x > 14)
+                return;
+
+            g.DrawLine(Config.BgColor, (int)x, 15, (int)x, 1);
+            g.DrawLine(color, (int)x, 15, (int)x, top);
+            SetIcon();
+        }
+
+        // Red box with the number of seconds since the last answered ping.
+        private void DrawOfflineBox()
+        {
+            long elapsed = (long)(DateTime.Now - lastReply).TotalSeconds;
+            var useFont = font;
+            if (elapsed > 100) useFont = font100;
+            if (elapsed > 999) elapsed = 999;
+
+            g.FillRectangle(Brushes.Red, 0, 0, 16, 16);
+            g.DrawString(elapsed.ToString(), useFont, Brushes.Black, -1, 1);
+            SetIcon();
+        }
+
+        private PingHealthEnum GetHealth(long ms)
+        {
+            if (ms < Config.MaxPing / 3) return PingHealthEnum.Good;
+            if (ms < Config.MaxPing / 2) return PingHealthEnum.Normal;
+            return PingHealthEnum.Bad;
+        }
+
+        private Pen GetLinePen(PingHealthEnum health)
+        {
+            switch (health)
             {
-                if (!Config.UseNumbers)
-                {
-                    // Graph mode: an unanswered ping is a full-height red column.
-                    PushGraphColumn(Pens.Red, 1f);
-                }
-                else if (!Config.OfflineCounter)
-                {
-                    notifyIcon.Icon = noneIcon;
-                }
+                case PingHealthEnum.Good: return Config.GoodColor;
+                case PingHealthEnum.Normal: return Config.NormalColor;
+                default: return Config.BadColor;
+            }
+        }
+
+        private void DrawNumber(long ms, PingHealthEnum health)
+        {
+            Brush bgBrush;
+            Brush fontBrush;
+            switch (health)
+            {
+                case PingHealthEnum.Good:
+                    bgBrush = Brushes.Green;
+                    fontBrush = Brushes.White;
+                    break;
+                case PingHealthEnum.Normal:
+                    bgBrush = Brushes.Orange;
+                    fontBrush = Brushes.Black;
+                    break;
+                default:
+                    bgBrush = Brushes.Red;
+                    fontBrush = Brushes.Black;
+                    break;
+            }
+
+            long shown = Math.Min(ms, 99);
+            g.FillRectangle(bgBrush, 0, 0, 16, 16);
+            g.DrawString(shown.ToString(), font, fontBrush, -1, 1);
+            SetIcon();
+        }
+
+        private async void SendPing()
+        {
+            long index;
+            lock (pingLock)
+            {
+                index = ScrollGraph();
+            }
+
+            Ping p = new Ping();
+            try
+            {
+                byte[] buffer = new byte[4];
+                PingReply reply = await p.SendPingAsync(Config.TheIPAddress, 5000, buffer);
+
+                if (reply.Status == IPStatus.Success)
+                    HandleSuccess(index, reply.RoundtripTime);
                 else
+                    HandleMiss(index, reply.Status == IPStatus.TimedOut ? "Time out" : GetIPStatusName(reply.Status));
+            }
+            catch (PingException)
+            {
+                HandleMiss(index, "Connection lost");
+            }
+            catch (Exception ex)
+            {
+                lock (pingLock)
                 {
-
-                    // Show offline seconds on icon
-                    long offlineElapsed = 0;
-                    if (!offlineTimer.HasValue)
-                    {
-                        offlineTimer = DateTime.Now;
-                    }
-                    else
-                    {
-                        offlineElapsed = (long)(DateTime.Now - offlineTimer).Value.TotalSeconds;
-                    }
-
-                    var useFont = font;
-                    if (offlineElapsed > 100) useFont = font100;
-                    if (offlineElapsed > 999) offlineElapsed = 999;
-
-                    g.FillRectangle(Brushes.Red, 0, 0, 16, 16);
-                    g.DrawString(offlineElapsed.ToString(), useFont, Brushes.Black, -1, 1);
-                    SetIcon();
+                    Log.Error(ex, "ping");
+                    notifyIcon.Text = "Status: Error.";
+                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Error: " + ex.Message, ToolTipIcon.Error);
+                    alarmStatus = AlarmEnum.None;
                 }
             }
-            else
+            finally
             {
-                notifyIcon.Text = $"Ping [{Config.GetIPName}]: {value.ToString()} ms";
+                p.Dispose();
+            }
+        }
 
-                offlineTimer = null;
-                var pingHealth = PingHealthEnum.Bad;
+        private void HandleSuccess(long index, long ms)
+        {
+            lock (pingLock)
+            {
+                bool wasBox = offlineBox;
 
-                if (value < Config.MaxPing / 3)
-                {
-                    pingHealth = PingHealthEnum.Good;
-                }
-                else if (value < Config.MaxPing / 2)
-                {
-                    pingHealth = PingHealthEnum.Normal;
-                }
+                missedInRow = 0;
+                offlineBox = false;
+                lastReply = DateTime.Now;
+
+                notifyIcon.Text = $"Ping [{Config.GetIPName}]: {ms.ToString()} ms";
+                PingHealthEnum health = GetHealth(ms);
 
                 if (Config.UseNumbers)
                 {
-                    Brush bgBrush = null;
-                    Brush fontBrush = null;
-
-                    /*
-                    if(value>99)
-                    {
-                        bgBrush = Brushes.Red;
-                        fontBrush = Brushes.Black;
-                    }
-                    else if(value >= 50)
-                    {
-                        bgBrush = Brushes.Orange;
-                        fontBrush = Brushes.Black;
-                    }
-                    else
-                    {
-                        bgBrush = Brushes.Green;
-                        fontBrush = Brushes.White;
-                    }
-                     */
-
-                    switch (pingHealth)
-                    {
-                        case PingHealthEnum.Good:
-                            bgBrush = Brushes.Green;
-                            fontBrush = Brushes.White;
-                            break;
-
-                        case PingHealthEnum.Normal:
-                            bgBrush = Brushes.Orange;
-                            fontBrush = Brushes.Black;
-                            break;
-
-                        case PingHealthEnum.Bad:
-                            bgBrush = Brushes.Red;
-                            fontBrush = Brushes.Black;
-                            break;
-                    }
-
-                    if (value > 99)
-                        value = 99;
-
-                    g.FillRectangle(bgBrush, 0, 0, 16, 16);
-                    g.DrawString(value.ToString(), font, fontBrush, -1, 1);
-                    SetIcon();
+                    DrawNumber(ms, health);
                 }
                 else
                 {
-                    Pen lineColor = null;
-
-                    switch (pingHealth)
+                    if (wasBox)
                     {
-                        case PingHealthEnum.Good:
-                            lineColor = Config.GoodColor;
-                            break;
-
-                        case PingHealthEnum.Normal:
-                            lineColor = Config.NormalColor;
-                            break;
-
-                        case PingHealthEnum.Bad:
-                            lineColor = Config.BadColor;
-                            break;
+                        // Drop the offline box before the graph resumes.
+                        g.Clear(Config.BgColor.Color);
+                        SetIcon();
                     }
 
-                    // from 1 to 15
-                    value = Math.Min(value, Config.MaxPing);
-                    float newValue = value * 14f / Config.MaxPing + 1f;
+                    long clamped = Math.Min(ms, Config.MaxPing);
+                    float newValue = clamped * 14f / Config.MaxPing + 1f;
+                    PaintColumn(index, GetLinePen(health), 15 - newValue);
+                }
 
-                    g.DrawLine(Config.BgColor, 15, 15, 15, 1);
+                if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
+                {
+                    PlaySound(SFXResumed, Config.SFXResumed);
 
-                    g.DrawLine(lineColor, 15, 15, 15, 15 - newValue);
-                    g.DrawImage(drawable, -1f, 0f);
-                    g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
-                    SetIcon();
+                    if (Config.AlarmResumed)
+                        notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping resumed", ToolTipIcon.Info);
+                }
+
+                alarmStatus = AlarmEnum.OK;
+            }
+        }
+
+        private void HandleMiss(long index, string statusName)
+        {
+            lock (pingLock)
+            {
+                missedInRow++;
+
+                // A single unanswered ping is just a red column. It may still be answered later.
+                PaintColumn(index, Pens.Red, 1f);
+
+                if (missedInRow == OfflineAfterMisses - 1)
+                {
+                    // Two misses in a row: time out warning, as before.
+                    Log.Info("Ping timed out");
+                    notifyIcon.Text = "Status: Time out?";
+
+                    if (alarmStatus == AlarmEnum.OK)
+                    {
+                        if (Config.AlarmTimeOut)
+                            notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping time out", ToolTipIcon.Warning);
+
+                        PlaySound(SFXTimeOut, Config.SFXTimeOut);
+                    }
+
+                    alarmStatus = AlarmEnum.TimeOut;
+                }
+                else if (missedInRow >= OfflineAfterMisses)
+                {
+                    // Several misses in a row: a real disconnect, not noise.
+                    if (Config.OfflineCounter)
+                    {
+                        offlineBox = true;
+                        DrawOfflineBox();
+                    }
+                    else if (Config.UseNumbers)
+                    {
+                        notifyIcon.Icon = noneIcon;
+                    }
+
+                    if (alarmStatus != AlarmEnum.ConnectionLost)
+                        HandleConnectionLost(statusName);
                 }
             }
         }
 
-        // Ping on thread pool
         private void PingPool(object _)
         {
             Thread.Sleep(999);
@@ -291,93 +366,6 @@ namespace PingoMeter
             {
                 SendPing();
                 Thread.Sleep(Math.Max(1, Config.Delay));
-            }
-        }
-
-        private async void SendPing()
-        {
-            Ping p = new Ping();
-            try
-            {
-                byte[] buffer = new byte[4];
-                PingReply reply = await p.SendPingAsync(Config.TheIPAddress, 5000, buffer);
-                HandleReply(reply.Status, reply.RoundtripTime);
-            }
-            catch (PingException)
-            {
-                lock (pingLock)
-                {
-                    DrawGraph(-1L);
-                    HandleConnectionLost("Connection lost");
-                }
-            }
-            catch (Exception ex)
-            {
-                lock (pingLock)
-                {
-                    DrawGraph(-1L);
-                    notifyIcon.Text = "Status: Error.";
-                    Log.Error(ex, "ping");
-                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Error: " + ex.Message, ToolTipIcon.Error);
-                    alarmStatus = AlarmEnum.None;
-                }
-            }
-            finally
-            {
-                p.Dispose();
-            }
-        }
-
-        private void HandleReply(IPStatus status, long roundtrip)
-        {
-            lock (pingLock)
-            {
-                switch (status)
-                {
-                    case IPStatus.TimedOut:
-                        DrawGraph(-1L);
-
-                        if (timeOutAgain)
-                        {
-                            notifyIcon.Text = "Status: Time out";
-                            if (alarmStatus == AlarmEnum.OK)
-                            {
-                                if (Config.AlarmTimeOut)
-                                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping time out", ToolTipIcon.Warning);
-
-                                PlaySound(SFXTimeOut, Config.SFXTimeOut);
-                            }
-
-                            Log.Info("Ping timed out");
-                            alarmStatus = AlarmEnum.TimeOut;
-                        }
-                        else
-                        {
-                            notifyIcon.Text = "Status: Time out?";
-                            timeOutAgain = true;
-                        }
-                        break;
-
-                    case IPStatus.Success:
-                        DrawGraph(roundtrip);
-
-                        if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
-                        {
-                            PlaySound(SFXResumed, Config.SFXResumed);
-
-                            if (Config.AlarmResumed)
-                                notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping resumed", ToolTipIcon.Info);
-                        }
-
-                        alarmStatus = AlarmEnum.OK;
-                        timeOutAgain = false;
-                        break;
-
-                    default:
-                        DrawGraph(-1L);
-                        HandleConnectionLost(GetIPStatusName(status));
-                        break;
-                }
             }
         }
 
