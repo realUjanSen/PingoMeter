@@ -277,6 +277,7 @@ namespace PingoMeter
                 missedInRow = 0;
                 offlineBox = false;
                 lastReply = DateTime.Now;
+                Log.Info("Reply " + ms.ToString() + " ms");
 
                 notifyIcon.Text = $"Ping [{Config.GetIPName}]: {ms.ToString()} ms";
                 PingHealthEnum health = GetHealth(ms);
@@ -316,6 +317,7 @@ namespace PingoMeter
             lock (pingLock)
             {
                 missedInRow++;
+                Log.Info("No reply: " + statusName + " (misses in a row: " + missedInRow.ToString() + ")");
 
                 // A single unanswered ping is just a red column. It may still be answered later.
                 PaintColumn(index, Pens.Red, 1f);
@@ -323,7 +325,6 @@ namespace PingoMeter
                 if (missedInRow == OfflineAfterMisses - 1)
                 {
                     // Two misses in a row: time out warning, as before.
-                    Log.Info("Ping timed out");
                     notifyIcon.Text = "Status: Time out?";
 
                     if (alarmStatus == AlarmEnum.OK)

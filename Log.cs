@@ -27,6 +27,8 @@ namespace PingoMeter
             Write("ERROR", context + ": " + ex);
         }
 
+        public const int MaxLines = 2000;
+
         static void Write(string level, string message)
         {
             try
@@ -35,12 +37,25 @@ namespace PingoMeter
                 {
                     File.AppendAllText(FilePath,
                         DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + level + "] " + message + Environment.NewLine);
+                    Trim();
                 }
             }
             catch
             {
                 // Logging must never crash the app.
             }
+        }
+
+        // Keeps only the newest MaxLines lines. Called while holding the lock.
+        static void Trim()
+        {
+            string[] lines = File.ReadAllLines(FilePath);
+            if (lines.Length <= MaxLines)
+                return;
+
+            string[] kept = new string[MaxLines];
+            Array.Copy(lines, lines.Length - MaxLines, kept, 0, MaxLines);
+            File.WriteAllLines(FilePath, kept);
         }
 
         /// <summary> Opens the log in Notepad, creating it if it does not exist yet. </summary>
