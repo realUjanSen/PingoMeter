@@ -179,9 +179,9 @@ namespace PingoMeter
             if (x < 1 || x > 14)
                 return;
 
-            // Keep the column inside the border: rows 1 to 14 only.
-            g.DrawLine(Config.BgColor, (int)x, 14, (int)x, 1);
-            g.DrawLine(color, (int)x, 14, (int)x, top);
+            // Baseline is row 13. Row 14 stays empty above the bottom border (row 15).
+            g.DrawLine(Config.BgColor, (int)x, 13, (int)x, 1);
+            g.DrawLine(color, (int)x, 13, (int)x, top);
             SetIcon();
         }
 
@@ -308,9 +308,9 @@ namespace PingoMeter
                     }
 
                     long clamped = Math.Min(ms, Config.MaxPing);
-                    // Whole rows only: 1 row for the smallest ping, up to 13 rows for the largest.
+                    // Whole rows only: 1 row for 0 ms, up to 13 rows at MaxPing.
                     int rows = (int)Math.Round(clamped * 12.0 / Config.MaxPing) + 1;
-                    PaintColumn(index, GetLinePen(health), 15 - rows);
+                    PaintColumn(index, GetLinePen(health), 14 - rows);
                 }
 
                 if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
