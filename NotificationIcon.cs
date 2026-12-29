@@ -53,6 +53,10 @@ namespace PingoMeter
 
         AlarmEnum alarmStatus;
 
+        bool timeOutAgain;
+        readonly object pingLock = new object();
+        System.Threading.Timer pingTimer;
+
         StartupCreator startupManager = new StartupViaLink(Application.StartupPath + @"\Resources\op.ico");
 
         public NotificationIcon()
@@ -123,11 +127,26 @@ namespace PingoMeter
         /// Drawing icon.
         /// </summary>
         /// <param name="value"> Current ping. If the value is less that 0 - no ping. </param>
+        // Scrolls the graph one pixel and draws a new column at the right edge.
+        private void PushGraphColumn(Pen color, float top)
+        {
+            g.DrawLine(Config.BgColor, 15, 15, 15, 1);
+            g.DrawLine(color, 15, 15, 15, top);
+            g.DrawImage(drawable, -1f, 0f);
+            g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
+            SetIcon();
+        }
+
         private void DrawGraph(long value)
         {
             if (value < 0)
             {
-                if (!Config.OfflineCounter)
+                if (!Config.UseNumbers)
+                {
+                    // Graph mode: an unanswered ping is a full-height red column.
+                    PushGraphColumn(Pens.Red, 1f);
+                }
+                else if (!Config.OfflineCounter)
                 {
                     notifyIcon.Icon = noneIcon;
                 }
@@ -256,113 +275,109 @@ namespace PingoMeter
         {
             Thread.Sleep(999);
 
+            // Fire-and-forget: send a ping every Config.Delay ms, whether or not
+            // earlier pings have come back. Each reply is handled when it arrives.
+            pingTimer = new System.Threading.Timer(delegate { SendPing(); }, null, 0, Config.Delay);
+        }
+
+        private async void SendPing()
+        {
+            Ping p = new Ping();
             try
             {
-                var p = new Ping();
                 byte[] buffer = new byte[4];
-
-                // I have so much bad Internet that the timeout alarm goes out all the time. So, check twice.
-                bool timeOutAgain = false;
-
-                for (; ; )
+                PingReply reply = await p.SendPingAsync(Config.TheIPAddress, 5000, buffer);
+                HandleReply(reply.Status, reply.RoundtripTime);
+            }
+            catch (PingException)
+            {
+                lock (pingLock)
                 {
-                    try
-                    {
-                        PingReply reply = p.Send(Config.TheIPAddress, 5000, buffer);
-
-                        switch (reply.Status)
-                        {
-                            case IPStatus.TimedOut:
-                                DrawGraph(-1L);
-
-                                if (timeOutAgain)
-                                {
-                                    notifyIcon.Text = "Status: Time out";
-                                    if (alarmStatus == AlarmEnum.OK)
-                                    {
-                                        if (Config.AlarmTimeOut)
-                                            notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping time out", ToolTipIcon.Warning);
-
-                                        PlaySound(SFXTimeOut, Config.SFXTimeOut);
-                                    }
-
-                                    alarmStatus = AlarmEnum.TimeOut;
-                                }
-                                else
-                                {
-                                    notifyIcon.Text = "Status: Time out?";
-                                    timeOutAgain = true;
-                                }
-                                break;
-
-                            case IPStatus.Success:
-                                DrawGraph(reply.RoundtripTime);
-
-                                if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
-                                {
-                                    PlaySound(SFXResumed, Config.SFXResumed);
-
-                                    if (Config.AlarmResumed)
-                                        notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping resumed", ToolTipIcon.Info);
-                                }
-
-                                alarmStatus = AlarmEnum.OK;
-                                timeOutAgain = false;
-                                break;
-
-                            default:
-
-                                DrawGraph(-1L);
-                                var statusName = GetIPStatusName(reply.Status);
-                                notifyIcon.Text = "Status: " + statusName;
-
-
-
-                                if (alarmStatus != AlarmEnum.ConnectionLost)
-                                {
-                                    PlaySound(SFXConnectionLost, Config.SFXConnectionLost);
-
-                                    if (Config.AlarmConnectionLost)
-                                        notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", statusName, ToolTipIcon.Error);
-                                }
-
-                                alarmStatus = AlarmEnum.ConnectionLost;
-                                break;
-                        }
-                    }
-                    catch (PingException)
-                    {
-                        DrawGraph(-1L);
-                        notifyIcon.Text = "Status: Connection lost.";
-
-                        if (alarmStatus != AlarmEnum.ConnectionLost)
-                        {
-                            PlaySound(SFXConnectionLost, Config.SFXConnectionLost);
-
-                            if (Config.AlarmConnectionLost)
-                                notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Connection lost", ToolTipIcon.Error);
-                        }
-
-                        alarmStatus = AlarmEnum.ConnectionLost;
-                    }
-                    catch (Exception ex)
-                    {
-                        DrawGraph(-1L);
-                        notifyIcon.Text = ex.Message;
-                        notifyIcon.Text = "Status: Error.";
-
-                        notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Error: " + ex.Message, ToolTipIcon.Error);
-                        alarmStatus = AlarmEnum.None;
-                    }
-
-                    Thread.Sleep(Config.Delay);
+                    DrawGraph(-1L);
+                    HandleConnectionLost("Connection lost");
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.ToString(), "PingoMeter crash log");
-                alarmStatus = AlarmEnum.None;
+                lock (pingLock)
+                {
+                    DrawGraph(-1L);
+                    notifyIcon.Text = "Status: Error.";
+                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Error: " + ex.Message, ToolTipIcon.Error);
+                    alarmStatus = AlarmEnum.None;
+                }
             }
+            finally
+            {
+                p.Dispose();
+            }
+        }
+
+        private void HandleReply(IPStatus status, long roundtrip)
+        {
+            lock (pingLock)
+            {
+                switch (status)
+                {
+                    case IPStatus.TimedOut:
+                        DrawGraph(-1L);
+
+                        if (timeOutAgain)
+                        {
+                            notifyIcon.Text = "Status: Time out";
+                            if (alarmStatus == AlarmEnum.OK)
+                            {
+                                if (Config.AlarmTimeOut)
+                                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping time out", ToolTipIcon.Warning);
+
+                                PlaySound(SFXTimeOut, Config.SFXTimeOut);
+                            }
+
+                            alarmStatus = AlarmEnum.TimeOut;
+                        }
+                        else
+                        {
+                            notifyIcon.Text = "Status: Time out?";
+                            timeOutAgain = true;
+                        }
+                        break;
+
+                    case IPStatus.Success:
+                        DrawGraph(roundtrip);
+
+                        if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
+                        {
+                            PlaySound(SFXResumed, Config.SFXResumed);
+
+                            if (Config.AlarmResumed)
+                                notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Ping resumed", ToolTipIcon.Info);
+                        }
+
+                        alarmStatus = AlarmEnum.OK;
+                        timeOutAgain = false;
+                        break;
+
+                    default:
+                        DrawGraph(-1L);
+                        HandleConnectionLost(GetIPStatusName(status));
+                        break;
+                }
+            }
+        }
+
+        private void HandleConnectionLost(string statusName)
+        {
+            notifyIcon.Text = "Status: " + statusName;
+
+            if (alarmStatus != AlarmEnum.ConnectionLost)
+            {
+                PlaySound(SFXConnectionLost, Config.SFXConnectionLost);
+
+                if (Config.AlarmConnectionLost)
+                    notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", statusName, ToolTipIcon.Error);
+            }
+
+            alarmStatus = AlarmEnum.ConnectionLost;
         }
 
         private void PlaySound(SoundPlayer soundPlayer, string pathToSound)
