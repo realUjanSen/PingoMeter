@@ -115,6 +115,17 @@ namespace PingoMeter
         public void Run()
         {
             notifyIcon.Visible = true;
+
+            // Windows registers the icon a moment after it appears, so retry for a short while.
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    Thread.Sleep(3000);
+                    TrayPromotion.Promote();
+                }
+            });
+
             ThreadPool.QueueUserWorkItem(PingPool, null);
             Application.Run();
         }
@@ -168,8 +179,9 @@ namespace PingoMeter
             if (x < 1 || x > 14)
                 return;
 
-            g.DrawLine(Config.BgColor, (int)x, 15, (int)x, 1);
-            g.DrawLine(color, (int)x, 15, (int)x, top);
+            // Keep the column inside the border: rows 1 to 14 only.
+            g.DrawLine(Config.BgColor, (int)x, 14, (int)x, 1);
+            g.DrawLine(color, (int)x, 14, (int)x, top);
             SetIcon();
         }
 
@@ -296,8 +308,8 @@ namespace PingoMeter
                     }
 
                     long clamped = Math.Min(ms, Config.MaxPing);
-                    float newValue = clamped * 14f / Config.MaxPing + 1f;
-                    PaintColumn(index, GetLinePen(health), 15 - newValue);
+                    float height = clamped * 12f / Config.MaxPing + 1f;   // 1 to 13 rows
+                    PaintColumn(index, GetLinePen(health), 14f - height);
                 }
 
                 if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)

@@ -58,6 +58,7 @@
   <ItemGroup>
     <Compile Include="Config.cs" />
     <Compile Include="Log.cs" />
+    <Compile Include="TrayPromotion.cs" />
     <Compile Include="NotificationIcon.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
