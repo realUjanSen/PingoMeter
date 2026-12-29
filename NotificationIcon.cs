@@ -24,7 +24,6 @@ namespace PingoMeter
         ContextMenu notificationMenu;
 
         IntPtr hiconOriginal;
-        Image originalImage;
         Icon noneIcon;
         Bitmap drawable;
         Graphics g;
@@ -57,7 +56,20 @@ namespace PingoMeter
         readonly object pingLock = new object();
         System.Threading.Timer pingTimer;
 
-        StartupCreator startupManager = new StartupViaLink(Application.StartupPath + @"\Resources\op.ico");
+        StartupCreator startupManager = new StartupViaLink(EnsureStartupIcon());
+
+        // Writes the embedded icon to %AppData%\PingoMeter so the startup shortcut has a file to point to.
+        static string EnsureStartupIcon()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PingoMeter");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "op.ico");
+            using (FileStream f = File.Create(path))
+            {
+                Properties.Resources.op.Save(f);
+            }
+            return path;
+        }
 
         public NotificationIcon()
         {
@@ -81,8 +93,6 @@ namespace PingoMeter
             SFXTimeOut        = new SoundPlayer();
             SFXResumed        = new SoundPlayer();
 
-            var apppath = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
-            originalImage = Image.FromFile(System.IO.Path.Combine(apppath, "Resources\\none.png"));
             drawable = Properties.Resources.none;
             hiconOriginal = Properties.Resources.none.GetHicon();
             noneIcon = Icon.FromHandle(hiconOriginal);
