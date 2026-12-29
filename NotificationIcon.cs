@@ -308,8 +308,9 @@ namespace PingoMeter
                     }
 
                     long clamped = Math.Min(ms, Config.MaxPing);
-                    float height = clamped * 12f / Config.MaxPing + 1f;   // 1 to 13 rows
-                    PaintColumn(index, GetLinePen(health), 14f - height);
+                    // Whole rows only: 1 row for the smallest ping, up to 13 rows for the largest.
+                    int rows = (int)Math.Round(clamped * 12.0 / Config.MaxPing) + 1;
+                    PaintColumn(index, GetLinePen(health), 15 - rows);
                 }
 
                 if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
