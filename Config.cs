@@ -1,4 +1,4 @@
-﻿using System.Drawing;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -103,6 +103,7 @@ namespace PingoMeter
         {
             if (File.Exists(CONF_FILE_NAME))
             {
+                Log.Info("Loaded " + CONF_FILE_NAME);
                 string[] conf = File.ReadAllLines(CONF_FILE_NAME);
 
                 for (int i = 0; i < conf.Length; i++)
@@ -210,6 +211,7 @@ namespace PingoMeter
 
         public static void Save()
         {
+            Log.Info("Settings saved to " + CONF_FILE_NAME);
             var sb = new StringBuilder();
             sb.AppendLine("# PingoMeter config file");
 

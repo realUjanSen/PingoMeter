@@ -1,4 +1,4 @@
-﻿using PingoMeter.vendor;
+using PingoMeter.vendor;
 using PingoMeter.vendor.StartupCreator;
 
 using System;
@@ -313,6 +313,7 @@ namespace PingoMeter
                 {
                     DrawGraph(-1L);
                     notifyIcon.Text = "Status: Error.";
+                    Log.Error(ex, "ping");
                     notifyIcon.ShowBalloonTip(BALLOON_TIP_TIME_OUT, "PingoMeter", "Error: " + ex.Message, ToolTipIcon.Error);
                     alarmStatus = AlarmEnum.None;
                 }
@@ -343,6 +344,7 @@ namespace PingoMeter
                                 PlaySound(SFXTimeOut, Config.SFXTimeOut);
                             }
 
+                            Log.Info("Ping timed out");
                             alarmStatus = AlarmEnum.TimeOut;
                         }
                         else
@@ -381,6 +383,7 @@ namespace PingoMeter
 
             if (alarmStatus != AlarmEnum.ConnectionLost)
             {
+                Log.Info("Connection lost: " + statusName);
                 PlaySound(SFXConnectionLost, Config.SFXConnectionLost);
 
                 if (Config.AlarmConnectionLost)

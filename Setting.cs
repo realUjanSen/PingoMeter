@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Media;
@@ -33,6 +33,15 @@ namespace PingoMeter
                 cbStartupRun.Visible = false;
                 Config.RunOnStartup = false;
             }
+
+            var viewLogBtn = new System.Windows.Forms.Button
+            {
+                Text = "View logs",
+                Location = new System.Drawing.Point(180, 353),
+                Size = new System.Drawing.Size(85, 23),
+            };
+            viewLogBtn.Click += (s, e) => Log.Open();
+            Controls.Add(viewLogBtn);
 
             loaded = true;
         }
@@ -214,7 +223,9 @@ namespace PingoMeter
                 == DialogResult.Yes)
             {
                 Config.Reset();
+                Config.Save();
                 SyncFromConfig();
+                Log.Info("Settings reset to defaults");
             }
         }
 

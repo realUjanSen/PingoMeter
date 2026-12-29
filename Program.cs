@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
@@ -28,11 +28,14 @@ namespace PingoMeter
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
 
+                Log.Info("PingoMeter " + VERSION + " started");
+
                 var notificationIcon = new NotificationIcon();
                 notificationIcon.Run();
             }
             catch (Exception ex)
             {
+                Log.Error(ex, "crash");
                 File.WriteAllText("error.txt", "[PingoMeter crash log]\n\n" + ex.ToString());
                 Process.Start("error.txt");
             }
