@@ -52,6 +52,8 @@ namespace PingoMeter
 
         AlarmEnum alarmStatus;
 
+        const int TopRow = 1;        // top row of the graph area (row 0 is the frame)
+        const int BaselineRow = 14;  // bottom row of the graph area (row 15 is the frame)
         const int OfflineAfterMisses = 3;   // misses in a row before it counts as a disconnect
         int missedInRow;
         bool offlineBox;                    // true while the seconds box is on the icon
@@ -161,7 +163,10 @@ namespace PingoMeter
             if (Config.UseNumbers || offlineBox)
                 return -1;
 
-            g.DrawLine(Config.BgColor, 15, 15, 15, 1);
+            using (Brush bg = new SolidBrush(Config.BgColor.Color))
+            {
+                g.FillRectangle(bg, 15, TopRow, 1, BaselineRow - TopRow + 1);
+            }
             g.DrawImage(drawable, -1f, 0f);
             g.DrawRectangle(Pens.Black, 0, 0, 15, 15);
             SetIcon();
@@ -170,7 +175,7 @@ namespace PingoMeter
         }
 
         // Paints the column of an earlier ping, if it is still visible on the graph.
-        private void PaintColumn(long index, Pen color, float top)
+        private void PaintColumn(long index, Color color, int rows)
         {
             if (index < 0 || offlineBox || Config.UseNumbers)
                 return;
@@ -179,9 +184,16 @@ namespace PingoMeter
             if (x < 1 || x > 14)
                 return;
 
-            // Baseline is row 13. Row 14 stays empty above the bottom border (row 15).
-            g.DrawLine(Config.BgColor, (int)x, 13, (int)x, 1);
-            g.DrawLine(color, (int)x, 13, (int)x, top);
+            int height = BaselineRow - TopRow + 1;
+            if (rows < 1) rows = 1;
+            if (rows > height) rows = height;
+
+            using (Brush bg = new SolidBrush(Config.BgColor.Color))
+            using (Brush fg = new SolidBrush(color))
+            {
+                g.FillRectangle(bg, (int)x, TopRow, 1, height);                 // clear the column
+                g.FillRectangle(fg, (int)x, BaselineRow - rows + 1, 1, rows);   // the bar, from the baseline up
+            }
             SetIcon();
         }
 
@@ -308,9 +320,9 @@ namespace PingoMeter
                     }
 
                     long clamped = Math.Min(ms, Config.MaxPing);
-                    // Whole rows only: 1 row for 0 ms, up to 13 rows at MaxPing.
-                    int rows = (int)Math.Round(clamped * 12.0 / Config.MaxPing) + 1;
-                    PaintColumn(index, GetLinePen(health), 14 - rows);
+                    // Whole rows: 1 row at 0 ms, the full graph height at MaxPing.
+                    int rows = (int)Math.Round(clamped * (double)(BaselineRow - TopRow) / Config.MaxPing) + 1;
+                    PaintColumn(index, GetLinePen(health).Color, rows);
                 }
 
                 if (alarmStatus != AlarmEnum.None && alarmStatus != AlarmEnum.OK)
@@ -333,7 +345,7 @@ namespace PingoMeter
                 Log.Info("No reply: " + statusName + " (misses in a row: " + missedInRow.ToString() + ")");
 
                 // A single unanswered ping is just a red column. It may still be answered later.
-                PaintColumn(index, Pens.Red, 1f);
+                PaintColumn(index, Color.Red, BaselineRow - TopRow + 1);
 
                 if (missedInRow == OfflineAfterMisses - 1)
                 {
