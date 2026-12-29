@@ -134,7 +134,7 @@
             this.delay.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.delay.Font = new System.Drawing.Font("Consolas", 9F);
             this.delay.Increment = new decimal(new int[] {
-            250,
+                10,
             0,
             0,
             0});
@@ -145,7 +145,7 @@
             0,
             0});
             this.delay.Minimum = new decimal(new int[] {
-            50,
+                10,
             0,
             0,
             0});

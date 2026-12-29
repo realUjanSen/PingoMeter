@@ -1,4 +1,4 @@
-using PingoMeter.vendor;
+﻿using PingoMeter.vendor;
 using PingoMeter.vendor.StartupCreator;
 
 using System;
@@ -54,7 +54,6 @@ namespace PingoMeter
 
         bool timeOutAgain;
         readonly object pingLock = new object();
-        System.Threading.Timer pingTimer;
 
         StartupCreator startupManager = new StartupViaLink(EnsureStartupIcon());
 
@@ -287,7 +286,12 @@ namespace PingoMeter
 
             // Fire-and-forget: send a ping every Config.Delay ms, whether or not
             // earlier pings have come back. Each reply is handled when it arrives.
-            pingTimer = new System.Threading.Timer(delegate { SendPing(); }, null, 0, Config.Delay);
+            // Config.Delay is read on every pass, so Settings changes apply at once.
+            for (; ; )
+            {
+                SendPing();
+                Thread.Sleep(Math.Max(1, Config.Delay));
+            }
         }
 
         private async void SendPing()

@@ -11,7 +11,7 @@ namespace PingoMeter
 
         private const string CONF_FILE_NAME = "config.txt";
 
-        public static int Delay = 10;
+        public static int Delay = 200;
 
         public static int MaxPing;
         public static bool OfflineCounter = true;
@@ -80,7 +80,7 @@ namespace PingoMeter
 
         public static void Reset()
         {
-            Delay               = 10;
+            Delay               = 200;
             MaxPing             = 500;
             OfflineCounter      = true;
             BgColor             = new Pen(Color.FromArgb(0, 0, 0));
