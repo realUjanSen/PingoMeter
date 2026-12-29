@@ -29,10 +29,13 @@ jobs:
         run: msbuild PingoMeter.sln /t:Rebuild /p:Configuration=Release /m
 
       - name: Collect exe
+        id: collect
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item "bin/Release/PingoMeter.exe" "out/PingoMeter.exe"
+          $name = "PingoMeter-${{ steps.version.outputs.tag }}.exe"
+          Copy-Item "bin/Release/PingoMeter.exe" "out/$name"
+          "exe=out/$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -40,4 +43,4 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: PingoMeter ${{ steps.version.outputs.tag }}
           generate_release_notes: true
-          files: out/PingoMeter.exe
+          files: ${{ steps.collect.outputs.exe }}
